@@ -998,42 +998,50 @@ function bindEvents() {
     });
   });
 
-  $("#singleStartBtn").addEventListener("click", startSingleRound);
-  $("#singleHintBtn").addEventListener("click", showSingleHint);
-  $("#singleSkipBtn").addEventListener("click", skipSingleRound);
-  $("#singleNextBtn").addEventListener("click", startSingleRound);
-  $("#submitSingleBtn").addEventListener("click", checkSingleAnswer);
+  const bindClick = (selector, handler) => {
+    const el = $(selector);
+    if (el) el.addEventListener("click", handler);
+  };
 
-  $("#singleGuessInput").addEventListener("keydown", event => {
-    if (event.key === "Enter") checkSingleAnswer();
-  });
+  const bindEnter = (selector, handler) => {
+    const el = $(selector);
+    if (el) {
+      el.addEventListener("keydown", event => {
+        if (event.key === "Enter") handler();
+      });
+    }
+  };
 
-  $("#createRoomBtn").addEventListener("click", createRoom);
-  $("#joinRoomBtn").addEventListener("click", joinRoom);
-  $("#readyBtn").addEventListener("click", toggleReady);
-  $("#startRoomBtn").addEventListener("click", startRoom);
-  $("#submitAnswerBtn").addEventListener("click", submitAnswer);
-  $("#enterJudgingBtn").addEventListener("click", enterJudging);
-  $("#nextRoundBtn").addEventListener("click", nextRound);
-  $("#copyCodeBtn").addEventListener("click", copyInviteCode);
-  $("#leaveRoomBtn").addEventListener("click", () => leaveRoom(false));
-  $("#leaveGameBtn").addEventListener("click", () => leaveRoom(false));
-  $("#backHomeBtn").addEventListener("click", () => showPage("homePage"));
+  bindClick("#singleStartBtn", startSingleRound);
+  bindClick("#singleHintBtn", showSingleHint);
+  bindClick("#singleSkipBtn", skipSingleRound);
+  bindClick("#singleNextBtn", startSingleRound);
+  bindClick("#submitSingleBtn", checkSingleAnswer);
+  bindEnter("#singleGuessInput", checkSingleAnswer);
 
-  $("#sendChatBtn").addEventListener("click", () => sendMessage("#chatInput"));
-  $("#sendGameChatBtn").addEventListener("click", () => sendMessage("#gameChatInput"));
+  bindClick("#createRoomBtn", createRoom);
+  bindClick("#joinRoomBtn", joinRoom);
+  bindClick("#readyBtn", toggleReady);
+  bindClick("#startRoomBtn", startRoom);
+  bindClick("#submitAnswerBtn", submitAnswer);
+  bindClick("#enterJudgingBtn", enterJudging);
+  bindClick("#nextRoundBtn", nextRound);
+  bindClick("#copyCodeBtn", copyInviteCode);
+  bindClick("#leaveRoomBtn", () => leaveRoom(false));
+  bindClick("#leaveGameBtn", () => leaveRoom(false));
+  bindClick("#backHomeBtn", () => showPage("homePage"));
 
-  $("#chatInput").addEventListener("keydown", event => {
-    if (event.key === "Enter") sendMessage("#chatInput");
-  });
+  bindClick("#sendChatBtn", () => sendMessage("#chatInput"));
+  bindClick("#sendGameChatBtn", () => sendMessage("#gameChatInput"));
+  bindEnter("#chatInput", () => sendMessage("#chatInput"));
+  bindEnter("#gameChatInput", () => sendMessage("#gameChatInput"));
 
-  $("#gameChatInput").addEventListener("keydown", event => {
-    if (event.key === "Enter") sendMessage("#gameChatInput");
-  });
-
-  $("#joinRoomInput").addEventListener("input", event => {
-    event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  });
+  const joinInput = $("#joinRoomInput");
+  if (joinInput) {
+    joinInput.addEventListener("input", event => {
+      event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    });
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
