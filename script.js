@@ -1049,3 +1049,25 @@ document.addEventListener("DOMContentLoaded", () => {
   updateSingleStats();
   showPage("homePage");
 });
+
+document.addEventListener("DOMContentLoaded", () => {
+  setTimeout(() => {
+    document.querySelectorAll("[data-page]").forEach(btn => {
+      btn.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const pageId = btn.getAttribute("data-page");
+        document.querySelectorAll(".page").forEach(page => {
+          page.classList.remove("active");
+        });
+
+        const target = document.getElementById(pageId);
+        if (target) {
+          target.classList.add("active");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      }, true);
+    });
+  }, 300);
+});
