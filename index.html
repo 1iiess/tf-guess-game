@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>时代峰峻猜人挑战</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+
+    <section id="homePage" class="page active">
+      <div class="hero-card">
+        <div class="hero-emoji">🍊🌸</div>
+        <h1>时代峰峻猜人挑战</h1>
+        <p class="subtitle">单人猜人、好友联机、实时聊天、房主判定、积分排行。</p>
+
+        <div class="mode-grid">
+          <button class="mode-card" data-page="singlePage">
+            <span class="mode-icon">🎯</span>
+            <strong>单人猜人</strong>
+            <small>随机抽人、线索提示、计分和正确率</small>
+          </button>
+
+          <button class="mode-card" data-page="multiPage">
+            <span class="mode-icon">👥</span>
+            <strong>多人联机</strong>
+            <small>创建房间、邀请码加入、实时聊天</small>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="singlePage" class="page">
+      <div class="topbar">
+        <button class="back-btn" data-page="homePage">返回</button>
+        <h2>单人猜人</h2>
+      </div>
+
+      <div class="game-layout">
+        <div class="game-main-card">
+          <div class="score-row">
+            <div class="score-item">
+              <span>得分</span>
+              <strong id="singleScore">0</strong>
+            </div>
+            <div class="score-item">
+              <span>正确</span>
+              <strong id="singleCorrect">0</strong>
+            </div>
+            <div class="score-item">
+              <span>总题数</span>
+              <strong id="singleTotal">0</strong>
+            </div>
+            <div class="score-item">
+              <span>正确率</span>
+              <strong id="singleAccuracy">0%</strong>
+            </div>
+          </div>
+
+          <div class="round-box">
+            <span class="round-label">线索</span>
+            <div class="clue-box">
+              <p id="singleClue">点击开始游戏后显示线索。</p>
+            </div>
+          </div>
+
+          <div class="answer-box">
+            <input id="singleGuessInput" type="text" placeholder="输入你猜的成员名字" />
+            <button id="submitSingleBtn" class="primary-btn">提交</button>
+          </div>
+
+          <div class="hint-row">
+            <button id="singleStartBtn" class="primary-btn">开始单人游戏</button>
+            <button id="singleHintBtn" class="secondary-btn">显示提示</button>
+            <button id="singleSkipBtn" class="secondary-btn">跳过</button>
+            <button id="singleNextBtn" class="primary-btn hidden">下一题</button>
+          </div>
+
+          <div id="singleFeedback" class="feedback"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="multiPage" class="page">
+      <div class="topbar">
+        <button class="back-btn" data-page="homePage">返回</button>
+        <h2>多人联机</h2>
+      </div>
+
+      <div class="multi-entry-card">
+        <div class="form-block">
+          <label for="nicknameInput">你的昵称</label>
+          <input id="nicknameInput" type="text" maxlength="12" placeholder="输入昵称，最多 12 个字" />
+        </div>
+
+        <div class="form-block">
+          <button id="createRoomBtn" class="primary-btn full-btn">创建房间</button>
+        </div>
+
+        <div class="divider"><span>或者加入房间</span></div>
+
+        <div class="form-block">
+          <label for="joinRoomInput">邀请码</label>
+          <input id="joinRoomInput" type="text" maxlength="6" placeholder="输入 6 位邀请码" />
+        </div>
+
+        <button id="joinRoomBtn" class="secondary-btn full-btn">加入房间</button>
+
+        <p style="margin-top:18px;color:var(--text-light);line-height:1.7;">
+          第一版开放全员猜同一个人。秘密身份模式后续接入 Cloud Functions 后开放。
+        </p>
+      </div>
+    </section>
+
+    <section id="roomPage" class="page">
+      <div class="topbar">
+        <button id="leaveRoomBtn" class="back-btn">离开房间</button>
+        <h2>房间大厅</h2>
+      </div>
+
+      <div class="room-layout">
+        <div class="room-main-card">
+          <div class="room-code-box">
+            <div>
+              <span>邀请码</span>
+              <strong id="roomCode">------</strong>
+            </div>
+            <button id="copyCodeBtn" class="small-btn">复制邀请码</button>
+          </div>
+
+          <div class="room-meta">
+            <div>状态<strong id="roomStatus">等待准备</strong></div>
+            <div>人数<strong id="playerCount">0/4</strong></div>
+            <div>模式<strong id="roomMode">全员猜同一人</strong></div>
+          </div>
+
+          <h3 class="section-title">玩家列表</h3>
+          <div id="playerList" class="player-list"></div>
+
+          <div class="room-actions">
+            <button id="readyBtn" class="secondary-btn">准备</button>
+            <button id="startRoomBtn" class="primary-btn">开始游戏</button>
+          </div>
+        </div>
+
+        <div class="chat-card">
+          <div class="chat-header">房间聊天</div>
+          <div id="chatList" class="chat-list"></div>
+          <div class="chat-input-row">
+            <input id="chatInput" type="text" maxlength="300" placeholder="输入消息..." />
+            <button id="sendChatBtn" class="small-btn">发送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="gamePage" class="page">
+      <div class="topbar">
+        <button id="leaveGameBtn" class="back-btn">离开房间</button>
+        <h2>猜人挑战</h2>
+      </div>
+
+      <div class="game-layout">
+        <div class="game-main-card">
+          <div class="round-status">
+            <span>当前轮次：<strong id="roundStatus">进行中</strong></span>
+          </div>
+
+          <div class="round-box">
+            <span class="round-label">本轮线索</span>
+            <div class="clue-box">
+              <div id="gameClue"></div>
+            </div>
+          </div>
+
+          <div id="answerSubmitArea">
+            <div class="answer-box">
+              <input id="gameGuessInput" type="text" maxlength="30" placeholder="输入你猜的成员名字" />
+              <button id="submitAnswerBtn" class="primary-btn">提交答案</button>
+            </div>
+          </div>
+
+          <div id="judgeArea" class="judge-area hidden">
+            <h3 class="section-title">房主判定</h3>
+            <div id="judgeList" class="judge-list"></div>
+            <div class="room-actions">
+              <button id="enterJudgingBtn" class="secondary-btn">进入判定</button>
+              <button id="nextRoundBtn" class="primary-btn hidden">下一轮</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-card">
+          <div class="chat-header">房间聊天</div>
+          <div id="gameChatList" class="chat-list"></div>
+          <div class="chat-input-row">
+            <input id="gameChatInput" type="text" maxlength="300" placeholder="输入消息..." />
+            <button id="sendGameChatBtn" class="small-btn">发送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="resultPage" class="page">
+      <div class="result-card">
+        <div class="result-emoji">🏆</div>
+        <h3>排行榜</h3>
+        <div id="rankingList" class="ranking-list"></div>
+        <button id="backHomeBtn" class="primary-btn">返回首页</button>
+      </div>
+    </section>
+
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="data/members.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
