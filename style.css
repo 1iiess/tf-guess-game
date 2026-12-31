@@ -476,3 +476,11 @@ textarea {
     flex-direction: column;
   }
 }
+
+.page {
+  display: none !important;
+}
+
+.page.active {
+  display: block !important;
+}
