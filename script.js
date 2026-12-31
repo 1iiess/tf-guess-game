@@ -1,3 +1,5 @@
+const MEMBERS = window.MEMBERS || [];
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
@@ -14,18 +16,18 @@ const state = {
   unsubscribeRound: null,
   unsubscribeMessages: null,
   timer: null,
-  currentUser: null
+  currentUser: null,
+  single: {
+    target: null,
+    score: 0,
+    correct: 0,
+    total: 0,
+    attempts: 0,
+    hinted: false,
+    answered: false,
+    recent: []
+  }
 };
-
-const DEFAULT_AVATARS = ["🎤", "🌟", "💙", "💜", "🩷", "💚", "🧡", "💛"];
-
-function toast(message) {
-  const el = $("#toast");
-  el.textContent = message;
-  el.classList.add("show");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.remove("show"), 2400);
-}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -34,6 +36,15 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+function toast(message) {
+  const el = $("#toast");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 2400);
 }
 
 function randomCode() {
@@ -50,7 +61,7 @@ function randomId() {
 }
 
 function avatarFor(index) {
-  return DEFAULT_AVATARS[index % DEFAULT_AVATARS.length];
+  return ["🎤", "🌟", "💙", "💜", "🩷", "💚", "🧡", "💛"][index % 8];
 }
 
 function formatTime(timestamp) {
@@ -62,16 +73,17 @@ function formatTime(timestamp) {
   });
 }
 
-function showScreen(id) {
-  $$(".screen").forEach((screen) => screen.classList.add("hidden"));
-  $(`#${id}`).classList.remove("hidden");
+function showPage(pageId) {
+  $$(".page").forEach(page => page.classList.remove("active"));
+  const page = document.getElementById(pageId);
+  if (page) page.classList.add("active");
 }
 
 function setButtonLoading(button, loading, text) {
   if (!button) return;
   button.disabled = loading;
   if (text) button.dataset.originalText = button.textContent;
-  button.textContent = loading ? "处理中..." : button.dataset.originalText || text || "确定";
+  button.textContent = loading ? "处理中..." : button.dataset.originalText || text;
 }
 
 async function ensureAuth() {
@@ -81,10 +93,160 @@ async function ensureAuth() {
   return state.currentUser;
 }
 
+/* ===================== 单人模式 ===================== */
+
+function normalizeName(value) {
+  return String(value || "")
+    .trim()
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function pickSingleMember() {
+  if (!MEMBERS.length) {
+    toast("没有读取到成员题库，请检查 data/members.js");
+    return null;
+  }
+
+  const recentSet = new Set(state.single.recent.slice(-Math.min(12, MEMBERS.length - 1)));
+  const available = MEMBERS.filter(member => !recentSet.has(member.name));
+  const pool = available.length ? available : MEMBERS;
+
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function updateSingleStats() {
+  const s = state.single;
+  $("#singleScore").textContent = s.score;
+  $("#singleCorrect").textContent = s.correct;
+  $("#singleTotal").textContent = s.total;
+  $("#singleAccuracy").textContent = s.total ? `${Math.round((s.correct / s.total) * 100)}%` : "0%";
+}
+
+function renderSingleClue() {
+  const s = state.single;
+  const target = s.target;
+  if (!target) return;
+
+  const group = target.group || "未知团体";
+  const length = target.name.length;
+  const first = target.name[0] || "";
+
+  let clue = `所属团体：${group}。名字共 ${length} 个字。`;
+
+  if (s.hinted) {
+    clue += ` 首字是「${first}」。`;
+  }
+
+  $("#singleClue").textContent = clue;
+}
+
+function startSingleRound() {
+  const target = pickSingleMember();
+  if (!target) return;
+
+  state.single.target = target;
+  state.single.attempts = 0;
+  state.single.hinted = false;
+  state.single.answered = false;
+
+  $("#singleGuessInput").value = "";
+  $("#singleGuessInput").disabled = false;
+  $("#submitSingleBtn").disabled = false;
+  $("#singleHintBtn").disabled = false;
+  $("#singleSkipBtn").disabled = false;
+  $("#singleNextBtn").classList.add("hidden");
+  $("#singleFeedback").className = "feedback";
+  $("#singleFeedback").textContent = "根据线索猜一猜是谁吧。";
+
+  renderSingleClue();
+  updateSingleStats();
+  $("#singleGuessInput").focus();
+}
+
+function checkSingleAnswer() {
+  const s = state.single;
+  if (!s.target || s.answered) return;
+
+  const input = $("#singleGuessInput");
+  const answer = normalizeName(input.value);
+
+  if (!answer) {
+    $("#singleFeedback").className = "feedback error";
+    $("#singleFeedback").textContent = "请先输入成员名字。";
+    return;
+  }
+
+  s.attempts += 1;
+  const correct = answer === normalizeName(s.target.name);
+
+  if (correct) {
+    s.answered = true;
+    s.total += 1;
+    s.correct += 1;
+
+    const gained = Math.max(40, 100 - (s.attempts - 1) * 20);
+    s.score += gained;
+    s.recent.push(s.target.name);
+
+    $("#singleFeedback").className = "feedback success";
+    $("#singleFeedback").innerHTML = `猜对了！答案是 <strong>${escapeHtml(s.target.name)}</strong>，本轮获得 ${gained} 分。`;
+
+    input.disabled = true;
+    $("#submitSingleBtn").disabled = true;
+    $("#singleHintBtn").disabled = true;
+    $("#singleSkipBtn").disabled = true;
+    $("#singleNextBtn").classList.remove("hidden");
+    updateSingleStats();
+  } else {
+    const close = MEMBERS.find(member => {
+      const name = normalizeName(member.name);
+      return name && (name.includes(answer) || answer.includes(name));
+    });
+
+    $("#singleFeedback").className = "feedback error";
+    $("#singleFeedback").innerHTML = `还不对，已经猜了 ${s.attempts} 次。${close ? `你输入的名字可能是「${escapeHtml(close.name)}」，再想想。` : "换一个名字试试。"}`;
+
+    input.value = "";
+    input.focus();
+  }
+}
+
+function showSingleHint() {
+  const s = state.single;
+  if (!s.target || s.answered) return;
+
+  s.hinted = true;
+  renderSingleClue();
+  $("#singleFeedback").className = "feedback";
+  $("#singleFeedback").textContent = "已显示首字提示。";
+}
+
+function skipSingleRound() {
+  const s = state.single;
+  if (!s.target || s.answered) return;
+
+  s.answered = true;
+  s.total += 1;
+  s.recent.push(s.target.name);
+
+  $("#singleFeedback").className = "feedback warning";
+  $("#singleFeedback").innerHTML = `本轮答案是 <strong>${escapeHtml(s.target.name)}</strong>，所属团体：${escapeHtml(s.target.group || "未知")}。`;
+
+  $("#singleGuessInput").disabled = true;
+  $("#submitSingleBtn").disabled = true;
+  $("#singleHintBtn").disabled = true;
+  $("#singleSkipBtn").disabled = true;
+  $("#singleNextBtn").classList.remove("hidden");
+  updateSingleStats();
+}
+
+/* ===================== 多人房间 ===================== */
+
 async function createRoom() {
-  const name = $("#playerName").value.trim();
+  const name = $("#nicknameInput").value.trim();
   if (!name) {
-    toast("请先输入你的昵称");
+    toast("请先输入昵称");
     return;
   }
 
@@ -98,7 +260,7 @@ async function createRoom() {
     const code = randomCode();
     const now = firebase.firestore.FieldValue.serverTimestamp();
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async transaction => {
       const codeRef = db.collection("codeToRoom").doc(code);
       const codeSnap = await transaction.get(codeRef);
       if (codeSnap.exists) throw new Error("邀请码冲突，请重试");
@@ -129,7 +291,6 @@ async function createRoom() {
     });
 
     state.roomId = roomId;
-    state.selectedMember = null;
     await enterRoom(roomId);
   } catch (error) {
     console.error(error);
@@ -140,13 +301,14 @@ async function createRoom() {
 }
 
 async function joinRoom() {
-  const name = $("#joinName").value.trim();
-  const code = $("#joinCode").value.trim().toUpperCase();
+  const name = $("#nicknameInput").value.trim();
+  const code = $("#joinRoomInput").value.trim().toUpperCase();
 
   if (!name) {
     toast("请输入昵称");
     return;
   }
+
   if (!code || code.length !== 6) {
     toast("请输入 6 位邀请码");
     return;
@@ -158,8 +320,7 @@ async function joinRoom() {
   try {
     const user = await ensureAuth();
     const db = firebase.firestore();
-    const codeRef = db.collection("codeToRoom").doc(code);
-    const codeSnap = await codeRef.get();
+    const codeSnap = await db.collection("codeToRoom").doc(code).get();
 
     if (!codeSnap.exists) {
       toast("邀请码不存在");
@@ -175,20 +336,19 @@ async function joinRoom() {
       return;
     }
 
-    const room = roomSnap.data();
-    if (room.status === "finished") {
+    if (roomSnap.data().status === "finished") {
       toast("这场游戏已经结束");
       return;
     }
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async transaction => {
       const roomSnap = await transaction.get(roomRef);
       if (!roomSnap.exists) throw new Error("房间不存在");
 
       const playerRef = roomRef.collection("players").doc(user.uid);
       const playerSnap = await transaction.get(playerRef);
       const playersSnap = await transaction.get(roomRef.collection("players"));
-      const players = playersSnap.docs.map((doc) => doc.data());
+      const players = playersSnap.docs.map(doc => doc.data());
 
       if (!playerSnap.exists && players.length >= 4) {
         throw new Error("房间最多 4 人");
@@ -232,8 +392,7 @@ async function enterRoom(roomId) {
   state.currentRound = null;
   state.answers = {};
   state.messages = [];
-
-  showScreen("roomScreen");
+  showPage("roomPage");
   await subscribeRoom();
 }
 
@@ -242,7 +401,7 @@ function unsubscribeAll() {
     state.unsubscribeRoom,
     state.unsubscribeRound,
     state.unsubscribeMessages
-  ].forEach((unsubscribe) => {
+  ].forEach(unsubscribe => {
     if (typeof unsubscribe === "function") unsubscribe();
   });
 
@@ -261,7 +420,7 @@ async function subscribeRoom() {
   const db = firebase.firestore();
   const roomRef = db.collection("rooms").doc(state.roomId);
 
-  state.unsubscribeRoom = roomRef.onSnapshot(async (roomSnap) => {
+  state.unsubscribeRoom = roomRef.onSnapshot(async roomSnap => {
     if (!roomSnap.exists) {
       toast("房间已被删除");
       leaveRoom(true);
@@ -269,26 +428,26 @@ async function subscribeRoom() {
     }
 
     state.room = roomSnap.data();
-    $("#roomCode").textContent = state.room.code || "";
+    $("#roomCode").textContent = state.room.code || "------";
     $("#roomStatus").textContent = statusText(state.room.status);
 
     const playersSnap = await roomRef.collection("players").get();
     state.players = playersSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .map(doc => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (a.joinedAt?.toMillis?.() || 0) - (b.joinedAt?.toMillis?.() || 0));
 
     const scoresSnap = await roomRef.collection("scores").get();
     state.scores = {};
-    scoresSnap.forEach((doc) => {
+    scoresSnap.forEach(doc => {
       state.scores[doc.id] = doc.data();
     });
 
+    $("#playerCount").textContent = `${state.players.length}/4`;
     renderPlayers();
-    renderScores();
-    renderRoundArea();
+    renderRoomActions();
     subscribeRound();
     subscribeMessages();
-  }, (error) => {
+  }, error => {
     console.error(error);
     toast("房间连接失败");
   });
@@ -308,11 +467,11 @@ function subscribeRound() {
     .orderBy("roundNumber", "desc")
     .limit(1);
 
-  state.unsubscribeRound = roundRef.onSnapshot(async (snapshot) => {
+  state.unsubscribeRound = roundRef.onSnapshot(async snapshot => {
     if (snapshot.empty) {
       state.currentRound = null;
       state.answers = {};
-      renderRoundArea();
+      renderGamePage();
       return;
     }
 
@@ -321,11 +480,11 @@ function subscribeRound() {
 
     const answersSnap = await doc.ref.collection("answers").get();
     state.answers = {};
-    answersSnap.forEach((answerDoc) => {
+    answersSnap.forEach(answerDoc => {
       state.answers[answerDoc.id] = answerDoc.data();
     });
 
-    renderRoundArea();
+    renderGamePage();
     startTimer();
   });
 }
@@ -344,20 +503,23 @@ function subscribeMessages() {
     .orderBy("createdAt", "asc")
     .limit(50);
 
-  state.unsubscribeMessages = messagesRef.onSnapshot((snapshot) => {
-    state.messages = snapshot.docs.map((doc) => ({
+  state.unsubscribeMessages = messagesRef.onSnapshot(snapshot => {
+    state.messages = snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data()
     }));
-    renderMessages();
+
+    renderChat("chatList");
+    renderChat("gameChatList");
   });
 }
 
 function statusText(status) {
   const map = {
-    waiting: "等待玩家准备",
+    waiting: "等待准备",
     choosing: "房主选择人物",
-    answering: "大家作答中",
+    answering: "答题中",
+    judging: "房主判定",
     revealing: "公布答案",
     finished: "游戏结束"
   };
@@ -369,17 +531,17 @@ function isHost() {
 }
 
 function currentPlayer() {
-  return state.players.find((player) => player.id === state.currentUser?.uid);
+  return state.players.find(player => player.id === state.currentUser?.uid);
 }
 
 function renderPlayers() {
   const list = $("#playerList");
-  list.innerHTML = state.players.map((player) => {
+  list.innerHTML = state.players.map(player => {
     const score = state.scores[player.id]?.score || 0;
-    const readyBadge = player.ready
-      ? '<span class="badge green">已准备</span>'
-      : '<span class="badge yellow">未准备</span>';
-    const hostBadge = player.id === state.room?.hostId
+    const ready = player.ready
+      ? '<span class="badge success">已准备</span>'
+      : '<span class="badge">未准备</span>';
+    const host = player.id === state.room?.hostId
       ? '<span class="badge">房主</span>'
       : "";
 
@@ -387,62 +549,41 @@ function renderPlayers() {
       <div class="player-item">
         <div class="player-main">
           <div class="player-name">${escapeHtml(player.avatar || "🙂")} ${escapeHtml(player.name)}</div>
-          <div class="player-sub">${hostBadge} ${readyBadge} · ${score} 分</div>
+          <div class="player-sub">${host} ${ready} · ${score} 分</div>
         </div>
       </div>
     `;
   }).join("");
+}
 
+function renderRoomActions() {
   const me = currentPlayer();
   const readyBtn = $("#readyBtn");
+  const startBtn = $("#startRoomBtn");
+
   if (me) {
     readyBtn.textContent = me.ready ? "取消准备" : "准备";
-    readyBtn.classList.toggle("success", !me.ready);
-    readyBtn.classList.toggle("secondary", me.ready);
+    readyBtn.classList.toggle("secondary-btn", !me.ready);
+    readyBtn.classList.toggle("primary-btn", me.ready);
   }
 
-  const allReady = state.players.length >= 2 && state.players.every((p) => p.ready);
-  const startBtn = $("#startBtn");
+  const allReady = state.players.length >= 2 && state.players.every(player => player.ready);
   startBtn.disabled = !isHost() || !allReady || state.room?.status !== "waiting";
   startBtn.textContent = allReady ? "开始游戏" : "等待全员准备";
 }
 
-function renderScores() {
-  const list = $("#scoreList");
-  const sorted = [...state.players].sort((a, b) => {
-    const sa = state.scores[a.id]?.score || 0;
-    const sb = state.scores[b.id]?.score || 0;
-    return sb - sa;
-  });
-
-  list.innerHTML = sorted.map((player, index) => {
-    const score = state.scores[player.id]?.score || 0;
-    const correct = state.scores[player.id]?.correctCount || 0;
-    return `
-      <div class="rank-item">
-        <div class="rank-main">
-          <div class="rank-name">${index + 1}. ${escapeHtml(player.name)}</div>
-          <div class="rank-sub">答对 ${correct} 次</div>
-        </div>
-        <div class="score-highlight">${score}</div>
-      </div>
-    `;
-  }).join("");
-}
-
-function renderRoundArea() {
-  const area = $("#roundArea");
+function renderGamePage() {
   const status = state.room?.status;
+  const round = state.currentRound;
 
-  if (status === "waiting") {
-    area.innerHTML = `
-      <div class="muted">
-        至少 2 人准备后，房主可以开始游戏。
-        每轮由房主选择一位成员，其他玩家猜是谁。
-      </div>
-    `;
+  if (status === "waiting" || !round) {
+    showPage("roomPage");
     return;
   }
+
+  showPage("gamePage");
+
+  $("#roundStatus").textContent = statusText(status);
 
   if (status === "choosing" && isHost()) {
     renderMemberPicker();
@@ -450,9 +591,9 @@ function renderRoundArea() {
   }
 
   if (status === "choosing") {
-    area.innerHTML = `
-      <div class="muted">房主正在选择本轮人物，请稍等...</div>
-    `;
+    $("#gameClue").innerHTML = `<p>房主正在选择本轮人物，请稍等...</p>`;
+    $("#answerSubmitArea").classList.add("hidden");
+    $("#judgeArea").classList.add("hidden");
     return;
   }
 
@@ -461,161 +602,104 @@ function renderRoundArea() {
     return;
   }
 
-  if (status === "revealing") {
-    renderRevealArea();
+  if (status === "judging" || status === "revealing") {
+    renderJudgeArea();
     return;
   }
 
   if (status === "finished") {
-    renderFinishArea();
-    return;
+    renderRanking();
+    showPage("resultPage");
   }
-
-  area.innerHTML = `<div class="muted">等待房间状态更新...</div>`;
 }
 
 function renderMemberPicker() {
-  const selected = state.selectedMember;
-  const chips = MEMBERS.map((member) => {
-    const active = member.name === selected;
-    return `
-      <button class="member-chip ${active ? "selected" : ""}" data-member="${escapeHtml(member.name)}">
-        ${escapeHtml(member.name)}
-        <small>${escapeHtml(member.group || "")}</small>
-      </button>
-    `;
-  }).join("");
-
-  $("#roundArea").innerHTML = `
-    <h3>选择本轮要猜的人</h3>
-    <div class="member-grid">${chips}</div>
-    <div class="divider"></div>
-    <button class="btn success" id="confirmMemberBtn" ${selected ? "" : "disabled"}>
-      确认选择并开始作答
-    </button>
+  $("#gameClue").innerHTML = `
+    <p>请选择本轮要猜的成员：</p>
+    <div class="member-grid">
+      ${MEMBERS.map(member => `
+        <button class="member-chip" data-member="${escapeHtml(member.name)}">
+          ${escapeHtml(member.name)}
+          <small>${escapeHtml(member.group || "")}</small>
+        </button>
+      `).join("")}
+    </div>
   `;
 
-  $$("#roundArea [data-member]").forEach((button) => {
+  $("#answerSubmitArea").classList.add("hidden");
+  $("#judgeArea").classList.add("hidden");
+
+  $$("#gameClue [data-member]").forEach(button => {
     button.addEventListener("click", () => {
       state.selectedMember = button.dataset.member;
-      renderMemberPicker();
+      $$("#gameClue [data-member]").forEach(item => item.classList.remove("selected"));
+      button.classList.add("selected");
+      startRound();
     });
   });
-
-  $("#confirmMemberBtn").addEventListener("click", startRound);
 }
 
 function renderAnswerArea() {
   const round = state.currentRound;
   const myAnswer = state.answers[state.currentUser.uid];
   const answeredCount = Object.keys(state.answers).length;
-  const total = state.players.length;
 
-  $("#roundArea").innerHTML = `
-    <div class="row">
-      <div class="stat">
-        <div class="label">当前轮次</div>
-        <div class="value">${round?.roundNumber || "-"}</div>
-      </div>
-      <div class="stat">
-        <div class="label">已作答</div>
-        <div class="value">${answeredCount}/${total}</div>
-      </div>
-      <div class="stat">
-        <div class="label">剩余时间</div>
-        <div class="value" id="timerText">--</div>
-      </div>
-    </div>
-    <div class="progress" style="margin:14px 0">
-      <span style="width:${total ? (answeredCount / total) * 100 : 0}%"></span>
-    </div>
-    <div class="field">
-      <label for="answerInput">你猜的是谁？</label>
-      <input id="answerInput" list="memberOptions" placeholder="输入或选择成员名字" value="${escapeHtml(myAnswer?.answer || "")}" ${myAnswer ? "disabled" : ""}>
-      <datalist id="memberOptions">
-        ${MEMBERS.map((m) => `<option value="${escapeHtml(m.name)}"></option>`).join("")}
-      </datalist>
-    </div>
-    <button class="btn success" id="submitAnswerBtn" ${myAnswer ? "disabled" : ""}>
-      ${myAnswer ? "已提交答案" : "提交答案"}
-    </button>
+  $("#gameClue").innerHTML = `
+    <p>本轮线索：所属团体为 <strong>${escapeHtml(round?.groupHint || "等待房主公布")}</strong>。</p>
+    <p>已作答：${answeredCount}/${state.players.length}</p>
+    <p>剩余时间：<strong id="timerText">--</strong></p>
   `;
 
-  if (!myAnswer) {
-    $("#submitAnswerBtn").addEventListener("click", submitAnswer);
-  }
+  $("#answerSubmitArea").classList.remove("hidden");
+  $("#judgeArea").classList.add("hidden");
+
+  const input = $("#gameGuessInput");
+  input.value = myAnswer?.answer || "";
+  input.disabled = Boolean(myAnswer);
+  $("#submitAnswerBtn").disabled = Boolean(myAnswer);
+  $("#submitAnswerBtn").textContent = myAnswer ? "已提交" : "提交答案";
 }
 
-function renderRevealArea() {
+function renderJudgeArea() {
   const round = state.currentRound;
   const target = round?.targetName || "";
-  const rows = state.players.map((player) => {
+
+  $("#gameClue").innerHTML = `
+    <p>本轮答案：<strong>${escapeHtml(target)}</strong></p>
+  `;
+
+  $("#answerSubmitArea").classList.add("hidden");
+  $("#judgeArea").classList.remove("hidden");
+
+  const judgeList = $("#judgeList");
+  judgeList.innerHTML = state.players.map(player => {
     const answer = state.answers[player.id]?.answer || "未作答";
     const correct = answer === target;
+
     return `
-      <div class="answer-item">
-        <div class="player-main">
-          <div class="player-name">${escapeHtml(player.name)}</div>
-          <div class="player-sub">猜测：${escapeHtml(answer)}</div>
+      <div class="judge-item">
+        <div>
+          <strong>${escapeHtml(player.name)}</strong>
+          <span>猜测：${escapeHtml(answer)}</span>
         </div>
-        <span class="badge ${correct ? "green" : "red"}">${correct ? "猜对 +120" : "未猜对"}</span>
+        <span class="badge ${correct ? "success" : "error"}">${correct ? "正确" : "错误"}</span>
       </div>
     `;
   }).join("");
 
-  $("#roundArea").innerHTML = `
-    <h3>本轮答案</h3>
-    <div class="stat" style="margin-bottom:14px">
-      <div class="label">被猜的人</div>
-      <div class="value">${escapeHtml(target)}</div>
-    </div>
-    <div class="answer-list">${rows}</div>
-    <div class="divider"></div>
-    ${isHost() ? `
-      <button class="btn success" id="nextRoundBtn">进入下一轮</button>
-    ` : `
-      <div class="muted">等待房主进入下一轮...</div>
-    `}
-  `;
-
+  const enterBtn = $("#enterJudgingBtn");
   const nextBtn = $("#nextRoundBtn");
-  if (nextBtn) nextBtn.addEventListener("click", nextRound);
-}
 
-function renderFinishArea() {
-  const sorted = [...state.players].sort((a, b) => {
-    const sa = state.scores[a.id]?.score || 0;
-    const sb = state.scores[b.id]?.score || 0;
-    return sb - sa;
-  });
-
-  $("#roundArea").innerHTML = `
-    <h3>最终排行榜</h3>
-    <div class="rank-list">
-      ${sorted.map((player, index) => {
-        const score = state.scores[player.id]?.score || 0;
-        const correct = state.scores[player.id]?.correctCount || 0;
-        return `
-          <div class="rank-item">
-            <div class="rank-main">
-              <div class="rank-name">${index + 1}. ${escapeHtml(player.name)}</div>
-              <div class="rank-sub">答对 ${correct} 次</div>
-            </div>
-            <div class="score-highlight">${score}</div>
-          </div>
-        `;
-      }).join("")}
-    </div>
-    <div class="divider"></div>
-    ${isHost() ? `
-      <button class="btn success" id="restartBtn">重新开始</button>
-    ` : `
-      <div class="muted">等待房主重新开始...</div>
-    `}
-  `;
-
-  const restartBtn = $("#restartBtn");
-  if (restartBtn) restartBtn.addEventListener("click", restartGame);
+  if (isHost() && state.room.status === "answering") {
+    enterBtn.classList.remove("hidden");
+    nextBtn.classList.add("hidden");
+  } else if (isHost() && state.room.status === "judging") {
+    enterBtn.classList.add("hidden");
+    nextBtn.classList.remove("hidden");
+  } else {
+    enterBtn.classList.add("hidden");
+    nextBtn.classList.add("hidden");
+  }
 }
 
 function startTimer() {
@@ -650,8 +734,7 @@ async function toggleReady() {
   if (!me) return;
 
   try {
-    const db = firebase.firestore();
-    await db
+    await firebase.firestore()
       .collection("rooms")
       .doc(state.roomId)
       .collection("players")
@@ -663,16 +746,17 @@ async function toggleReady() {
   }
 }
 
-async function startGame() {
+async function startRoom() {
   if (!isHost()) return;
 
   try {
-    const db = firebase.firestore();
-    const roomRef = db.collection("rooms").doc(state.roomId);
-    await roomRef.update({
-      status: "choosing",
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
+    await firebase.firestore()
+      .collection("rooms")
+      .doc(state.roomId)
+      .update({
+        status: "choosing",
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
   } catch (error) {
     console.error(error);
     toast(error.message || "开始失败");
@@ -682,13 +766,16 @@ async function startGame() {
 async function startRound() {
   if (!isHost() || !state.selectedMember) return;
 
+  const member = MEMBERS.find(item => item.name === state.selectedMember);
+  if (!member) return;
+
   try {
     const db = firebase.firestore();
     const roomRef = db.collection("rooms").doc(state.roomId);
     const roundNumber = (state.room.roundNumber || 0) + 1;
     const deadline = new Date(Date.now() + 45 * 1000);
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async transaction => {
       const roomSnap = await transaction.get(roomRef);
       if (!roomSnap.exists) throw new Error("房间不存在");
       if (roomSnap.data().status !== "choosing") throw new Error("当前状态不能开始本轮");
@@ -696,7 +783,8 @@ async function startRound() {
       const roundRef = roomRef.collection("rounds").doc();
       transaction.set(roundRef, {
         roundNumber,
-        targetName: state.selectedMember,
+        targetName: member.name,
+        groupHint: member.group || "未知团体",
         status: "answering",
         deadline: firebase.firestore.Timestamp.fromDate(deadline),
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -717,35 +805,51 @@ async function startRound() {
 }
 
 async function submitAnswer() {
-  const input = $("#answerInput");
+  const input = $("#gameGuessInput");
   const answer = input.value.trim();
+  const round = state.currentRound;
+
   if (!answer) {
     toast("请输入你猜的成员名字");
     return;
   }
 
-  const round = state.currentRound;
   if (!round) return;
 
   try {
-    const db = firebase.firestore();
-    const answerRef = db
+    await firebase.firestore()
       .collection("rooms")
       .doc(state.roomId)
       .collection("rounds")
       .doc(round.id)
       .collection("answers")
-      .doc(state.currentUser.uid);
-
-    await answerRef.set({
-      answer,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
+      .doc(state.currentUser.uid)
+      .set({
+        answer,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
 
     toast("答案已提交");
   } catch (error) {
     console.error(error);
     toast(error.message || "提交失败");
+  }
+}
+
+async function enterJudging() {
+  if (!isHost()) return;
+
+  try {
+    await firebase.firestore()
+      .collection("rooms")
+      .doc(state.roomId)
+      .update({
+        status: "judging",
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+  } catch (error) {
+    console.error(error);
+    toast(error.message || "进入判定失败");
   }
 }
 
@@ -758,7 +862,7 @@ async function nextRound() {
     const round = state.currentRound;
     if (!round) return;
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async transaction => {
       const roomSnap = await transaction.get(roomRef);
       if (!roomSnap.exists) throw new Error("房间不存在");
 
@@ -767,11 +871,11 @@ async function nextRound() {
       );
 
       const playersSnap = await transaction.get(roomRef.collection("players"));
-      const players = playersSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const players = playersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
-      players.forEach((player) => {
-        const answer = answersSnap.docs.find((doc) => doc.id === player.id)?.data()?.answer;
-        const correct = answer === round.targetName;
+      players.forEach(player => {
+        const answer = answersSnap.docs.find(doc => doc.id === player.id)?.data()?.answer;
+        const correct = normalizeName(answer) === normalizeName(round.targetName);
         const scoreRef = roomRef.collection("scores").doc(player.id);
 
         transaction.update(scoreRef, {
@@ -781,6 +885,7 @@ async function nextRound() {
       });
 
       const nextStatus = (roomSnap.data().roundNumber || 0) >= 8 ? "finished" : "choosing";
+
       transaction.update(roomRef, {
         status: nextStatus,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -794,47 +899,37 @@ async function nextRound() {
   }
 }
 
-async function restartGame() {
-  if (!isHost()) return;
+function renderRanking() {
+  const sorted = [...state.players].sort((a, b) => {
+    const sa = state.scores[a.id]?.score || 0;
+    const sb = state.scores[b.id]?.score || 0;
+    return sb - sa;
+  });
 
-  try {
-    const db = firebase.firestore();
-    const roomRef = db.collection("rooms").doc(state.roomId);
-    const playersSnap = await roomRef.collection("players").get();
+  $("#rankingList").innerHTML = sorted.map((player, index) => {
+    const score = state.scores[player.id]?.score || 0;
+    const correct = state.scores[player.id]?.correctCount || 0;
 
-    const batch = db.batch();
-    batch.update(roomRef, {
-      status: "waiting",
-      roundNumber: 0,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
-    playersSnap.forEach((doc) => {
-      batch.update(doc.ref, { ready: false });
-      batch.set(roomRef.collection("scores").doc(doc.id), {
-        score: 0,
-        correctCount: 0
-      });
-    });
-
-    await batch.commit();
-    state.selectedMember = null;
-    toast("已重新开始");
-  } catch (error) {
-    console.error(error);
-    toast(error.message || "重新开始失败");
-  }
+    return `
+      <div class="rank-item">
+        <div class="rank-main">
+          <div class="rank-name">${index + 1}. ${escapeHtml(player.name)}</div>
+          <div class="rank-sub">答对 ${correct} 次</div>
+        </div>
+        <div class="score-highlight">${score}</div>
+      </div>
+    `;
+  }).join("");
 }
 
-async function sendMessage() {
-  const input = $("#chatInput");
+async function sendMessage(inputId) {
+  const input = $(inputId);
   const text = input.value.trim();
   if (!text) return;
 
   try {
-    const db = firebase.firestore();
     const me = currentPlayer();
-    await db
+    await firebase.firestore()
       .collection("rooms")
       .doc(state.roomId)
       .collection("messages")
@@ -844,6 +939,7 @@ async function sendMessage() {
         text,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
+
     input.value = "";
   } catch (error) {
     console.error(error);
@@ -851,18 +947,22 @@ async function sendMessage() {
   }
 }
 
-function renderMessages() {
-  const box = $("#chatBox");
-  box.innerHTML = state.messages.map((message) => {
+function renderChat(containerId) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+
+  box.innerHTML = state.messages.map(message => {
     const mine = message.playerId === state.currentUser?.uid;
+
     return `
-      <div class="message-item" style="${mine ? "border-color:#6366f1" : ""}">
+      <div class="message-item ${mine ? "mine" : ""}">
         <div class="message-name">${escapeHtml(message.playerName)}</div>
         <div class="message-text">${escapeHtml(message.text)}</div>
         <div class="message-time">${formatTime(message.createdAt)}</div>
       </div>
     `;
   }).join("");
+
   box.scrollTop = box.scrollHeight;
 }
 
@@ -888,27 +988,56 @@ async function leaveRoom(force = false) {
   state.answers = {};
   state.messages = [];
   state.selectedMember = null;
-  showScreen("homeScreen");
+  showPage("homePage");
 }
 
 function bindEvents() {
+  $$("[data-page]").forEach(button => {
+    button.addEventListener("click", () => {
+      showPage(button.dataset.page);
+    });
+  });
+
+  $("#singleStartBtn").addEventListener("click", startSingleRound);
+  $("#singleHintBtn").addEventListener("click", showSingleHint);
+  $("#singleSkipBtn").addEventListener("click", skipSingleRound);
+  $("#singleNextBtn").addEventListener("click", startSingleRound);
+  $("#submitSingleBtn").addEventListener("click", checkSingleAnswer);
+
+  $("#singleGuessInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") checkSingleAnswer();
+  });
+
   $("#createRoomBtn").addEventListener("click", createRoom);
   $("#joinRoomBtn").addEventListener("click", joinRoom);
   $("#readyBtn").addEventListener("click", toggleReady);
-  $("#startBtn").addEventListener("click", startGame);
-  $("#sendMessageBtn").addEventListener("click", sendMessage);
-  $("#chatInput").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") sendMessage();
-  });
+  $("#startRoomBtn").addEventListener("click", startRoom);
+  $("#submitAnswerBtn").addEventListener("click", submitAnswer);
+  $("#enterJudgingBtn").addEventListener("click", enterJudging);
+  $("#nextRoundBtn").addEventListener("click", nextRound);
   $("#copyCodeBtn").addEventListener("click", copyInviteCode);
   $("#leaveRoomBtn").addEventListener("click", () => leaveRoom(false));
+  $("#leaveGameBtn").addEventListener("click", () => leaveRoom(false));
+  $("#backHomeBtn").addEventListener("click", () => showPage("homePage"));
 
-  $("#joinCode").addEventListener("input", (event) => {
+  $("#sendChatBtn").addEventListener("click", () => sendMessage("#chatInput"));
+  $("#sendGameChatBtn").addEventListener("click", () => sendMessage("#gameChatInput"));
+
+  $("#chatInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") sendMessage("#chatInput");
+  });
+
+  $("#gameChatInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") sendMessage("#gameChatInput");
+  });
+
+  $("#joinRoomInput").addEventListener("input", event => {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
   });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
-  showScreen("homeScreen");
+  updateSingleStats();
+  showPage("homePage");
 });
